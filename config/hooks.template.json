@@ -1,0 +1,30 @@
+{
+  "tool-call-safety": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:\\GitHome\\global_workspace\\praetor\\target\\release\\praetor-hook.exe validate-tool --surface antigravity --node auto",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "C:\\GitHome\\global_workspace\\praetor\\target\\release\\praetor-assay.exe gate-command",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "session-bootstrap": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/githome/.agents/hooks/session-bootstrap.ps1",
+        "timeout": 15
+      }
+    ]
+  }
+}

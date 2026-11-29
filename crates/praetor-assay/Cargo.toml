@@ -1,0 +1,18 @@
+[package]
+name = "praetor-assay"
+version = "0.1.0"
+edition = "2024"
+authors = ["tsiscoe <tsiscoe@users.noreply.github.com>"]
+description = "Praetor Assay: Zero-Dependency Pure-Rust Supply-Chain, Native Binary (PE-in-PE), uv Tool-Environment & Hook Topology Inspector"
+license = "MIT"
+
+[lib]
+name = "praetor_assay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "praetor-assay"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
