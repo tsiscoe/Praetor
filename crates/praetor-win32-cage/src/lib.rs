@@ -889,8 +889,8 @@ mod imp {
     use std::process::Command;
 
     use super::{
-        CageError, CageResult, EvictionReport, ProcessEntry, collect_descendant_pids,
-        validate_process_entry,
+        CageError, CageResult, EvictionReport, OutboundTcpFlow, ProcessEntry,
+        collect_descendant_pids, validate_process_entry,
     };
 
     pub struct KillOnCloseJob {

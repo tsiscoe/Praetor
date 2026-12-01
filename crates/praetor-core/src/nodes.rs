@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
-use rand::rngs::OsRng;
+use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::{PraetorError, PraetorResult};
 
@@ -78,10 +78,9 @@ pub struct NodeSecretKey {
 impl NodeSecretKey {
     /// Mint a fresh node signing key from OS CSPRNG entropy.
     pub fn generate() -> Self {
-        let sk = SigningKey::generate(&mut OsRng);
-        Self {
-            seed: sk.to_bytes(),
-        }
+        let mut seed = Zeroizing::new([0u8; 32]);
+        OsRng.fill_bytes(&mut *seed);
+        Self { seed: *seed }
     }
 
     /// Construct from raw 32-byte seed.
