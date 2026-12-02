@@ -13,11 +13,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chacha20poly1305::{
-    Key, XChaCha20Poly1305, XNonce,
+    XChaCha20Poly1305, XNonce,
     aead::{Aead, KeyInit, Payload},
 };
 use chrono::Utc;
-use rand::{RngCore, rngs::OsRng};
+use rand::Rng;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
@@ -35,7 +35,7 @@ pub struct SnapshotSealKey([u8; 32]);
 impl SnapshotSealKey {
     pub fn generate() -> Self {
         let mut bytes = [0u8; 32];
-        OsRng.fill_bytes(&mut bytes);
+        rand::rng().fill_bytes(&mut bytes);
         Self(bytes)
     }
 
@@ -183,12 +183,13 @@ impl BaselineVault {
             };
 
         let mut nonce_bytes = [0u8; 24];
-        OsRng.fill_bytes(&mut nonce_bytes);
-        let cipher = XChaCha20Poly1305::new(Key::from_slice(seal_key.as_bytes()));
+        rand::rng().fill_bytes(&mut nonce_bytes);
+        let cipher = XChaCha20Poly1305::new(seal_key.as_bytes().into());
         let aad = format!("praetor-baseline-v2|{norm_key}|{existed}|{readonly_flag}|{digest_hex}");
+        let nonce = XNonce::from(nonce_bytes);
         let ciphertext = cipher
             .encrypt(
-                XNonce::from_slice(&nonce_bytes),
+                &nonce,
                 Payload {
                     msg: &raw_bytes,
                     aad: aad.as_bytes(),
@@ -243,14 +244,15 @@ impl BaselineVault {
         let manifest_json = serde_json::to_vec(&sealed_paths)?;
         let manifest_digest = hash_protected_file_bytes(&manifest_json);
         let mut manifest_nonce = [0u8; 24];
-        OsRng.fill_bytes(&mut manifest_nonce);
+        rand::rng().fill_bytes(&mut manifest_nonce);
         let manifest_aad = format!(
             "praetor-manifest-v1|{}|{manifest_digest}",
             sealed_paths.len()
         );
+        let manifest_xnonce = XNonce::from(manifest_nonce);
         let manifest_ct = cipher
             .encrypt(
-                XNonce::from_slice(&manifest_nonce),
+                &manifest_xnonce,
                 Payload {
                     msg: &manifest_json,
                     aad: manifest_aad.as_bytes(),
@@ -320,7 +322,7 @@ impl BaselineVault {
             }
         }
 
-        let cipher = XChaCha20Poly1305::new(Key::from_slice(seal_key.as_bytes()));
+        let cipher = XChaCha20Poly1305::new(seal_key.as_bytes().into());
         if !file_rows.is_empty() || manifest_row.is_some() {
             let Some((_, _, _, m_digest, m_nonce_vec, m_ct)) = manifest_row else {
                 return Err(PraetorError::BaselineTamper(
@@ -331,9 +333,10 @@ impl BaselineVault {
                 PraetorError::BaselineTamper("baseline manifest nonce invalid length".into())
             })?;
             let m_aad = format!("praetor-manifest-v1|{}|{m_digest}", file_rows.len());
+            let m_xnonce = XNonce::from(m_nonce);
             let m_pt = cipher
                 .decrypt(
-                    XNonce::from_slice(&m_nonce),
+                    &m_xnonce,
                     Payload {
                         msg: &m_ct,
                         aad: m_aad.as_bytes(),
@@ -465,7 +468,7 @@ impl BaselineVault {
             )));
         };
 
-        let cipher = XChaCha20Poly1305::new(Key::from_slice(seal_key.as_bytes()));
+        let cipher = XChaCha20Poly1305::new(seal_key.as_bytes().into());
         let (plaintext, is_v2) = decrypt_baseline_row(
             &cipher,
             &norm_key,
@@ -552,8 +555,9 @@ fn decrypt_baseline_row(
         .try_into()
         .map_err(|_| PraetorError::BaselineTamper("stored nonce invalid length".into()))?;
     let aad_v2 = format!("praetor-baseline-v2|{norm_key}|{existed}|{readonly_flag}|{expected_hex}");
+    let nonce = XNonce::from(nonce_arr);
     let (plaintext, is_v2) = match cipher.decrypt(
-        XNonce::from_slice(&nonce_arr),
+        &nonce,
         Payload {
             msg: ciphertext,
             aad: aad_v2.as_bytes(),
@@ -564,7 +568,7 @@ fn decrypt_baseline_row(
             let aad_v1 = format!("praetor-baseline-v1|{norm_key}|{existed}|{expected_hex}");
             let pt = cipher
                 .decrypt(
-                    XNonce::from_slice(&nonce_arr),
+                    &nonce,
                     Payload {
                         msg: ciphertext,
                         aad: aad_v1.as_bytes(),

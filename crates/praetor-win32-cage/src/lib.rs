@@ -130,7 +130,7 @@ pub fn collect_descendant_pids(root_pid: u32, snapshot: &[ProcessEntry]) -> Vec<
             // Reject stale `th32ParentProcessID` edges or partially unauthenticated Windows timestamps (`[W1]`)
             let time_valid = match (parent.creation_time_100ns, entry.creation_time_100ns) {
                 (Some(p_ct), Some(c_ct)) => c_ct >= p_ct,
-                (None, None) => !cfg!(windows),
+                (None, None) => false,
                 _ => false,
             };
             if time_valid {
@@ -880,126 +880,6 @@ mod imp {
         query_tcp_v4_flows(&target_set, &mut flows)?;
         query_tcp_v6_flows(&target_set, &mut flows)?;
         Ok(flows)
-    }
-}
-
-#[cfg(not(windows))]
-mod imp {
-    use std::collections::HashMap;
-    use std::process::Command;
-
-    use super::{
-        CageError, CageResult, EvictionReport, OutboundTcpFlow, ProcessEntry,
-        collect_descendant_pids, validate_process_entry,
-    };
-
-    pub struct KillOnCloseJob {
-        tracked_pids: std::sync::Mutex<Vec<u32>>,
-    }
-
-    impl KillOnCloseJob {
-        pub fn create() -> CageResult<Self> {
-            Ok(Self {
-                tracked_pids: std::sync::Mutex::new(Vec::new()),
-            })
-        }
-
-        pub fn assign_pid(&self, pid: u32) -> CageResult<()> {
-            if pid == 0 || pid == 1 || pid == std::process::id() {
-                return Err(CageError::ProtectedPid(pid));
-            }
-            if let Ok(mut guard) = self.tracked_pids.lock() {
-                guard.push(pid);
-            }
-            Ok(())
-        }
-
-        pub fn terminate_all(&self, _exit_code: u32) -> CageResult<()> {
-            if let Ok(guard) = self.tracked_pids.lock() {
-                for &pid in guard.iter() {
-                    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
-                }
-            }
-            Ok(())
-        }
-    }
-
-    impl Drop for KillOnCloseJob {
-        fn drop(&mut self) {
-            let _ = self.terminate_all(1);
-        }
-    }
-
-    pub fn snapshot_processes() -> CageResult<Vec<ProcessEntry>> {
-        let out = Command::new("ps")
-            .args(["-eo", "pid=,ppid=,comm="])
-            .output()?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        let mut entries = Vec::new();
-        for line in text.lines() {
-            let mut parts = line.split_whitespace();
-            if let (Some(p), Some(pp), Some(comm)) = (parts.next(), parts.next(), parts.next())
-                && let (Ok(pid), Ok(parent_pid)) = (p.parse::<u32>(), pp.parse::<u32>())
-            {
-                entries.push(ProcessEntry {
-                    pid,
-                    parent_pid,
-                    exe_name: comm.to_string(),
-                    creation_time_100ns: None,
-                    session_id: None,
-                });
-            }
-        }
-        Ok(entries)
-    }
-
-    pub fn freeze_and_evict_tree(root_pid: u32) -> CageResult<EvictionReport> {
-        if root_pid == 0 || root_pid == 1 || root_pid == std::process::id() {
-            return Err(CageError::ProtectedPid(root_pid));
-        }
-        let snap = snapshot_processes()?;
-        let by_pid: HashMap<u32, &ProcessEntry> = snap.iter().map(|e| (e.pid, e)).collect();
-        let tree_pids = collect_descendant_pids(root_pid, &snap);
-        if tree_pids.is_empty() {
-            return Err(CageError::ProcessNotFound(root_pid));
-        }
-        for &pid in &tree_pids {
-            if let Some(entry) = by_pid.get(&pid) {
-                validate_process_entry(entry)?;
-            }
-        }
-        for &pid in &tree_pids {
-            let _ = Command::new("kill")
-                .args(["-STOP", &pid.to_string()])
-                .status();
-        }
-        let mut terminated = Vec::new();
-        for &pid in tree_pids.iter().rev() {
-            if Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
-            {
-                terminated.push(pid);
-            }
-        }
-        Ok(EvictionReport {
-            root_pid,
-            discovered_tree_pids: tree_pids,
-            suspended_threads: terminated.len(),
-            terminated_pids: terminated,
-            failed_pids: Vec::new(),
-        })
-    }
-
-    pub fn scan_process_tree_outbound_tcp(root_pid: u32) -> CageResult<Vec<OutboundTcpFlow>> {
-        let snap = snapshot_processes()?;
-        let tree_pids = collect_descendant_pids(root_pid, &snap);
-        if tree_pids.is_empty() {
-            return Err(CageError::ProcessNotFound(root_pid));
-        }
-        Ok(Vec::new())
     }
 }
 

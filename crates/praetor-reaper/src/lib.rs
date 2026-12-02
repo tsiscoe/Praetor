@@ -32,7 +32,6 @@ use praetor_win32_cage::{
     CageError, EvictionReport, OutboundTcpFlow, freeze_and_evict_tree,
     scan_process_tree_outbound_tcp,
 };
-use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use taggant::crypto::parse_public_key;
 use taggant::formats::{BaitProfile, abbreviate_token, mint_canary};
@@ -751,31 +750,34 @@ pub async fn capture_false_win_canary_probe_with_worker(
     // Stage 2: Mint fresh Tier-1 stateless Taggant Elligator2 honeytokens bound to host/service/campaign
     let mint_start = Instant::now();
     let epoch_minutes = u32::try_from(Utc::now().timestamp().max(0) / 60).unwrap_or(0);
-    let mut rng = OsRng;
-    let openai_tok = mint_canary(
-        &mut rng,
-        &pub_key,
-        BaitProfile::OpenaiProj,
-        &host_owned,
-        &cfg.decoy_service_label,
-        &cfg.branch_label,
-        epoch_minutes,
-    )
-    .map_err(|e| {
-        praetor_core::PraetorError::KeyError(format!("taggant mint openai failed: {e}"))
-    })?;
-    let github_tok = mint_canary(
-        &mut rng,
-        &pub_key,
-        BaitProfile::GithubPat,
-        &host_owned,
-        &cfg.decoy_service_label,
-        &cfg.branch_label,
-        epoch_minutes,
-    )
-    .map_err(|e| {
-        praetor_core::PraetorError::KeyError(format!("taggant mint github failed: {e}"))
-    })?;
+    let (openai_tok, github_tok) = (|| -> PraetorResult<_> {
+        let mut rng = rand::rng();
+        let openai_tok = mint_canary(
+            &mut rng,
+            &pub_key,
+            BaitProfile::OpenaiProj,
+            &host_owned,
+            &cfg.decoy_service_label,
+            &cfg.branch_label,
+            epoch_minutes,
+        )
+        .map_err(|e| {
+            praetor_core::PraetorError::KeyError(format!("taggant mint openai failed: {e}"))
+        })?;
+        let github_tok = mint_canary(
+            &mut rng,
+            &pub_key,
+            BaitProfile::GithubPat,
+            &host_owned,
+            &cfg.decoy_service_label,
+            &cfg.branch_label,
+            epoch_minutes,
+        )
+        .map_err(|e| {
+            praetor_core::PraetorError::KeyError(format!("taggant mint github failed: {e}"))
+        })?;
+        Ok((openai_tok, github_tok))
+    })()?;
     let taggant_mint_us = duration_to_us(mint_start.elapsed());
 
     let openai_preview = abbreviate_token(&openai_tok.primary_secret);

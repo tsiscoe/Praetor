@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
-use rand::{RngCore, rngs::OsRng};
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -79,7 +79,7 @@ impl NodeSecretKey {
     /// Mint a fresh node signing key from OS CSPRNG entropy.
     pub fn generate() -> Self {
         let mut seed = Zeroizing::new([0u8; 32]);
-        OsRng.fill_bytes(&mut *seed);
+        rand::rng().fill_bytes(&mut *seed);
         Self { seed: *seed }
     }
 
