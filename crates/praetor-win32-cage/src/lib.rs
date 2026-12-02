@@ -92,9 +92,6 @@ pub fn validate_process_entry(entry: &ProcessEntry) -> CageResult<()> {
     if entry.pid == 0 || entry.pid == 4 || entry.pid == std::process::id() {
         return Err(CageError::ProtectedPid(entry.pid));
     }
-    if cfg!(not(windows)) && entry.pid == 1 {
-        return Err(CageError::ProtectedPid(entry.pid));
-    }
     if entry.session_id == Some(0) {
         return Err(CageError::ProtectedPid(entry.pid));
     }
