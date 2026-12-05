@@ -1,10 +1,13 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
 use praetor_core::baseline::{BaselineVault, DriftStatus, SnapshotSealKey};
 use praetor_reaper::tui::{CockpitModel, render_cockpit};
-use praetor_reaper::{arm_baselines, capture_canary_probe_once, execute_reaper_sweep};
+use praetor_reaper::{
+    arm_baselines, capture_canary_probe_once, execute_reaper_sweep, validate_canary_loopback_ip,
+};
 use ratatui::{Terminal, backend::TestBackend};
 use sextant_core::crypto::verify_finalized_ledger;
 use sextant_core::wire::read_ledger_from_path;
@@ -230,17 +233,27 @@ fn cockpit_tui_renders_cleanly_on_test_backend_and_strips_escape_injection() {
     assert!(!rendered.contains('\x1b'));
 }
 
-#[tokio::test]
-async fn r3_non_loopback_canary_listener_rejected_and_wrong_seal_key_fails_audit() {
-    // Verify `capture_canary_probe_once` rejects non-loopback sockets (simulated via local LAN bind if available or 0.0.0.0)
-    if let Ok(wild) = TcpListener::bind("0.0.0.0:0").await {
-        let dir = TempDir::new().expect("tempdir");
-        let err = capture_canary_probe_once(wild, "node-alpha", None, dir.path())
-            .await
+#[test]
+fn r3_non_loopback_canary_listener_rejected_and_wrong_seal_key_fails_audit() {
+    // Verify `validate_canary_loopback_ip` rejects non-loopback addresses without binding a live wildcard socket
+    for rejected_ip in [
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+        IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50)),
+        IpAddr::V4(Ipv4Addr::new(203, 0, 113, 10)),
+    ] {
+        let err = validate_canary_loopback_ip(rejected_ip, "node-alpha")
             .expect_err("non-loopback canary listener must be refused");
         assert!(
             err.to_string().contains("non-loopback") || err.to_string().contains("not authorized")
         );
+    }
+    for loopback_ip in [
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(Ipv6Addr::LOCALHOST),
+    ] {
+        validate_canary_loopback_ip(loopback_ip, "node-alpha")
+            .expect("loopback canary listener must be permitted");
     }
 
     // Verify `audit_all(&wrong_key)` rejects unauthenticated/wrong-key reads

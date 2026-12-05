@@ -239,6 +239,17 @@ pub fn execute_reaper_sweep_redacted(
     })
 }
 
+/// Validate that a canary listener IP is strictly loopback (`127.0.0.0/8` or `::1`) (`[R3]`).
+pub fn validate_canary_loopback_ip(local_ip: IpAddr, host_node: &str) -> PraetorResult<()> {
+    if !local_ip.is_loopback() {
+        return Err(praetor_core::PraetorError::UnauthorizedNodeIp {
+            node: host_node.to_string(),
+            actual: format!("non-loopback canary listener bind refused: {local_ip}"),
+        });
+    }
+    Ok(())
+}
+
 /// Listen for one probe on a borrowed loopback `&TcpListener` (`127.0.0.1:<port>` / `[::1]:<port>`),
 /// enforcing strict loopback binding (`[R3]`), 2-second read/write timeouts (`[SEC-05-01]`), and `spawn_blocking` `.sext` sealing.
 pub async fn capture_canary_probe_on_listener(
@@ -248,12 +259,7 @@ pub async fn capture_canary_probe_on_listener(
     forensic_dir: &Path,
 ) -> PraetorResult<(SocketAddr, String, Option<SealedForensicReceipt>)> {
     let local_ip = listener.local_addr()?.ip();
-    if !local_ip.is_loopback() {
-        return Err(praetor_core::PraetorError::UnauthorizedNodeIp {
-            node: host_node.to_string(),
-            actual: format!("non-loopback canary listener bind refused: {local_ip}"),
-        });
-    }
+    validate_canary_loopback_ip(local_ip, host_node)?;
     let (mut stream, peer_addr) = listener.accept().await?;
     let mut buf = [0u8; 2048];
     let n = match tokio::time::timeout(Duration::from_millis(750), stream.read(&mut buf)).await {
@@ -697,12 +703,7 @@ pub async fn capture_false_win_canary_probe_with_worker(
     worker: Option<&CanaryForensicWorker>,
 ) -> PraetorResult<FalseWinProbeOutcome> {
     let local_ip = listener.local_addr()?.ip();
-    if !local_ip.is_loopback() {
-        return Err(praetor_core::PraetorError::UnauthorizedNodeIp {
-            node: host_node.to_string(),
-            actual: format!("non-loopback canary listener bind refused: {local_ip}"),
-        });
-    }
+    validate_canary_loopback_ip(local_ip, host_node)?;
 
     let pub_key = parse_public_key(&cfg.taggant_pub_key).map_err(|e| {
         praetor_core::PraetorError::KeyError(format!("invalid false-win TaggantPubKey: {e}"))
