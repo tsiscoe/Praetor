@@ -51,7 +51,7 @@ If any watched file was modified after the **Last Verified** date, re-verify the
 | :--- | :--- |
 | **On Disk (`.key` & `baseline.db`)** | `praetor-gate keygen` and `praetor-reaper keygen` write 256-bit `Ed25519` node keys and `XChaCha20-Poly1305` baseline sealing keys with owner-only Windows ACLs; protected configs are sealed into `baseline.db` with `XChaCha20-Poly1305`. |
 | **In Process Memory** | Signing keys, sealing keys, and `subtle` constant-time checks use `Zeroize` / `ZeroizeOnDrop` so key material is cleared on drop. |
-| **Network & Telemetry** | `praetor-gate` strips wildcard `Access-Control-Allow-Origin: *`, verifies `Ed25519` + `BLAKE3` body digests + replay nonces, and writes persistence-redacted `.sext` forensic capsules (`SafeTelemetryRedactor`) so raw secrets never enter forensic logs or `watch-canary` JSONL traces. |
+| **Network & Telemetry** | `praetor-gate` strips wildcard `Access-Control-Allow-Origin: *`, verifies `Ed25519` + `BLAKE3` body digests + replay nonces, and applies `SafeTelemetryRedactor` on standard telemetry paths. Note: `praetor-reaper` canary probes (`capture_false_win_canary_probe_with_worker` / `execute_canary_seal_job`) only apply terminal sanitization to request lines and `write_forensic_sextant_capsule` serializes evidence without full redaction—never embed real credentials in canary URLs and treat `.sext` capsules and verbose JSONL traces as potentially sensitive. |
 
 ---
 
@@ -90,6 +90,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Deploy-PraetorClus
 `VERIFY:` `cluster_roster.json` is written and `node-alpha.key` has owner-only ACLs.
 
 ### Step 4: Start the authenticated LAN reverse proxy (ETA: 1 min)
+
+Ensure the upstream hub is already running and listening on `127.0.0.1:18088` before starting the gate (Step 2's `-DryRun` exits without provisioning; start the hub via `Deploy-PraetorCluster.ps1 -CutoverHub` / `-ServeForeground` or verify `Test-NetConnection 127.0.0.1 -Port 18088` succeeds).
 
 ```powershell
 .\target\release\praetor-gate.exe serve `
